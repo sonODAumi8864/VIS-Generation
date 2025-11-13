@@ -57,15 +57,70 @@ type ConfigItem = {
   [key: string]: any
 }
 const MainView: React.FC<MainViewProps> = ({ offset }) => {
+  // 本地 config 状态，优先用于渲染
+  const [config, setConfig] = useState<ConfigItem[]>([])
+  // 上传并加载布局文件（直接设置本地 config）
+  const handleUploadLayout = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      try {
+        const layout = JSON.parse(event.target?.result as string)
+        setConfig(layout)
+        alert('布局已加载！')
+      } catch (err) {
+        alert('布局文件解析失败，请检查格式！')
+      }
+    }
+    reader.readAsText(file)
+  }
+  // 自动恢复布局：从后端加载布局
+  const dispatch = useDispatch();
+  useEffect(() => {
+    fetch('/api/get_layout?filename=user_layout.json')
+      .then(res => res.json())
+      .then(data => {
+        if (data.status === 'success' && data.layout) {
+          setConfig(data.layout)
+        }
+      })
+      .catch(err => {
+        console.error('布局加载失败', err)
+      })
+  }, [])
   const handleDownload = () => {
     const content = JSON.stringify({ curConfig }, null, 2)
     const blob = new Blob([content], { type: 'application/json' })
     saveAs(blob, 'data_and_config.json')
   }
+
+  // 新增：保存布局到后端
+  const handleSaveLayout = async () => {
+    const filename = prompt('请输入要保存的文件名（如 user_layout.json）：', 'user_layout.json')
+    if (!filename) return
+    try {
+      const res = await fetch('/api/save_layout', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ filename, layout: curConfig }),
+      })
+      const result = await res.json()
+      if (result.status === 'success') {
+        alert('布局已保存到后端！')
+      } else {
+        alert('保存失败：' + result.msg)
+      }
+    } catch (e) {
+      alert('保存失败：' + e)
+    }
+  }
   const { left, top } = offset
   // 偏移值
 
-  const { selectedData, config } = useSelector((state: any) => state.data)
+  const { selectedData, config: reduxConfig } = useSelector((state: any) => state.data)
   // console.log('selectedData, config', selectedData, config)
   const data: any[] = selectedData
 
@@ -149,19 +204,28 @@ const MainView: React.FC<MainViewProps> = ({ offset }) => {
   //   },
   // ]
 
-  if (curConfig) {
-    // 讲解：将配置项curConfig传给Chart组件，chart组件内部使用Easychart进行绘制，
-    // left和top是可视化系统用来拖拽图表的，单纯研究Easychart可以不管这个参数
-    const renderComponents = curConfig.map(
+  if (config && config.length > 0) {
+    // 用本地 config 渲染
+    const renderComponents = config.map(
       (item: ConfigItem, index: number) => (
-        <Chart key={index} item={item} left={left} top={top} />
+        <Chart key={index} item={item} left={offset.left} top={offset.top} />
       )
     )
-
-    return <div>{renderComponents}</div>
+    return (
+      <div>
+        {/* 新增：保存布局按钮 */}
+        <button onClick={handleSaveLayout} style={{marginBottom: '10px'}}>保存当前布局</button>
+        {/* 新增：上传并加载布局文件 */}
+        <label style={{marginLeft: '10px', marginBottom: '10px'}}>
+          上传并加载布局：
+          <input type="file" accept=".json" style={{display: 'inline-block', marginLeft: '5px'}} onChange={handleUploadLayout} />
+        </label>
+        {renderComponents}
+      </div>
+    )
   }
 
-  return <div></div>
+  return <div>暂无布局数据</div>
 }
 
 export default MainView
